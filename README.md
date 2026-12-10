@@ -1,6 +1,27 @@
-# claude-auto-handoff
+<h1 align="center">claude-auto-handoff</h1>
 
-A Claude Code mod that hands a long session off to a fresh one before the context fills up. It replaces auto-compact.
+<p align="center">
+  A Claude Code mod that hands a long session off to a fresh one before the context fills up.<br>
+  It replaces auto-compact, and an active <code>/goal</code> survives the handoff.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <img alt="Version 0.8.7" src="https://img.shields.io/badge/version-0.8.7-informational.svg">
+  <img alt="Claude Code mod" src="https://img.shields.io/badge/Claude%20Code-mod-d97757.svg">
+</p>
+
+<p align="center">
+  <a href="#what-happens">How it works</a> ·
+  <a href="#works-with-goal">/goal</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#configure">Configure</a> ·
+  <a href="#change-the-briefs-structure-and-rules">Templates</a> ·
+  <a href="#changelog">Changelog</a>
+</p>
+
+> [!NOTE]
+> This is a fork of [alexknowshtml/claude-auto-handoff](https://github.com/alexknowshtml/claude-auto-handoff). It adds one thing: a `/goal` that is still active at the handoff is set again in the fresh session. Everything else is upstream's.
 
 At the threshold, Haiku writes a structured handoff brief to disk. Then the mod runs `/clear` and seeds the new session with one line that points at the brief. The fresh session reads the brief and keeps working.
 
@@ -10,7 +31,11 @@ A live run on Haiku with the threshold at 80k. The mod refuses a read at the thr
 
 ## Why not auto-compact?
 
-Auto-compact summarizes in place, and you can't control what it keeps. A handoff brief has a fixed structure that you can edit. It covers work in progress, decisions, assumptions to verify, dead ends, your last request and whether it was answered, and the next step. The files, commits and issues sections come from the transcript in code, so they don't depend on the model's memory.
+| | Auto-compact | Auto-handoff |
+|---|---|---|
+| **What is kept** | A summary written in place; you can't control what it keeps | A brief with a fixed structure that you can edit |
+| **What it covers** | Whatever the summary keeps | Work in progress, decisions, assumptions to verify, dead ends, your last request and whether it was answered, and the next step |
+| **Files, commits, issues** | Whatever the summary keeps | Read from the transcript in code, so they don't depend on the model's memory |
 
 ## What happens
 
@@ -29,12 +54,27 @@ Auto-compact summarizes in place, and you can't control what it keeps. A handoff
 
 Loop guards stop a fresh session that starts large from handing off again right away. They also cap how many handoffs run in a row before you type something.
 
+## Works with `/goal`
+
+`/clear` removes the session's goal, so upstream's handoff ends a `/goal` run. This fork carries the goal over:
+
+1. Before clearing, the mod reads the transcript for a goal that is still set. A goal that was met or cleared with `/goal clear` is left alone.
+2. After the seed prompt, the mod runs `/goal` with the same condition. The fresh session reads the brief first, then the goal holds it to the work.
+
+If the goal can't be set again, a toast shows the `/goal` line to run yourself, and the log says why.
+
+Three things to know:
+
+- **Raise `maxConsecutiveHandoffs` for long goal runs.** The default pauses handoffs after 2 in a row with no prompt from you.
+- **The goal's turn count and timer start over** at each handoff, because the goal is set anew.
+- **The evaluator sees only the fresh session.** Write conditions it can check from real state, such as "the tests pass" or "file X exists", not from work done before the handoff.
+
 ## Install
 
 Requires a Claude Code build with mods (function-hook plugins).
 
 ```sh
-git clone https://github.com/alexknowshtml/claude-auto-handoff.git ~/claude-auto-handoff
+git clone https://github.com/noxhsxrk/claude-auto-handoff.git ~/claude-auto-handoff
 claude --plugin-dir ~/claude-auto-handoff
 ```
 
@@ -106,6 +146,10 @@ The mod hot-reloads when you save while it's loaded with `--plugin-dir`.
 
 ## Changelog
 
+<details>
+<summary>Fork changes and upstream releases</summary>
+
+- **Fork** An active `/goal` is carried across the handoff: read from the transcript before `/clear`, then set again behind the seed prompt.
 - **0.8.7** On Windows the mod no longer runs anything through `sh`. On some machines those calls reached `cmd` instead, which left empty folders (`$1`, `if`, `nohup`) and a file named `$5` in the project folder. The viewer server doesn't start on Windows yet, so the link stays the local file (#4).
 - **0.8.6** On a machine without `sh` (Windows), the brief page is still written, and the link opens it as a local file instead of a server that never started. The viewer no longer shells out to `mkdir`.
 - **0.8.5** Windows support, from [@davidboomcycle](https://github.com/davidboomcycle) (#3). The mod falls back to `USERPROFILE` when `HOME` is unset, so briefs no longer land in `<project>/undefined/`. Where there is no `sh`, the log is written through `$.fs`. The tests pass on Windows. The viewer server still needs a POSIX shell.
@@ -117,6 +161,8 @@ The mod hot-reloads when you save while it's loaded with `--plugin-dir`.
 - **0.7.0** A seeded session hands off no sooner than 40k past its starting size. When the threshold is set tighter than that, the panel says so and names the setting. The viewer serves on `127.0.0.1` when Tailscale isn't available.
 - **0.6.0** A viewer page for each brief, served on your Tailscale IP with short links. The pages in a chain link to each other. The seed row's links are clickable, and the status line script adds a handoff link.
 - **0.5.0** First release: a Haiku brief, `/clear` and a seed prompt. It includes the tool gate, the check before each request, auto-compact replaced by a handoff, and the loop guards.
+
+</details>
 
 ## License
 
