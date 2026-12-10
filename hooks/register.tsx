@@ -5,7 +5,7 @@ import type { Entry } from './viewer.ts'
 import { SERVER_JS, parseAddress } from './server.ts'
 import { isSpinning, panelTree } from './panel.tsx'
 import type { Line, Panel } from './panel.tsx'
-import { BRIEF_DIR, DEFAULTS, LAST_RESORT_INSTRUCTIONS, MIN_HEADROOM, SEED_PREFIX, TEMPLATES, expand, k, linkify, parseConfig, short } from './config.ts'
+import { BRIEF_DIR, DEFAULTS, LAST_RESORT_INSTRUCTIONS, MIN_HEADROOM, SEED_PREFIX, TEMPLATES, activeGoal, expand, k, linkify, parseConfig, short } from './config.ts'
 import type { Config, TemplateKey } from './config.ts'
 
 // At the token threshold, Haiku writes a handoff brief, the mod runs /clear, then seeds the
@@ -22,7 +22,7 @@ const CHARS_PER_TOKEN = 4
 const LOG = `~/${BRIEF_DIR}/auto-handoff.log`
 
 // problem: why the brief is facts only, when Haiku's summary was unusable.
-type Pending = { oldSession: string; briefPath: string; tokens: number; chain: string; link: string; problem?: string }
+type Pending = { oldSession: string; briefPath: string; tokens: number; chain: string; link: string; problem?: string; goal?: string }
 
 
 
@@ -250,7 +250,14 @@ async function handoff($: EngineInterface, sessionId: string, tokens: number, th
     const header = { from: own?.from, chain, depth: depth !== undefined ? String(depth) : undefined, tokens: String(tokens), at: new Date().toISOString(), cwd }
     await $.fs.write(briefPath, withHeader(header, brief))
     const link = await viewer($, briefDir, pagesDir, sessionId)
-    pending = { oldSession: sessionId, briefPath, tokens, chain, link, problem }
+    // /clear drops an active /goal; read it now so the fresh session can set it again.
+    let goal: string | undefined
+    try {
+      goal = activeGoal(await $.fs.read(expand(transcriptPath ?? `~/.claude/projects/${cwd.replace(/[^a-zA-Z0-9]/g, '-')}/${sessionId}.jsonl`, home ?? '')) as string)
+    } catch (err) {
+      await log($, `goal lookup failed ${String(err)}`)
+    }
+    pending = { oldSession: sessionId, briefPath, tokens, chain, link, problem, goal }
     steps($, [briefStep(problem), { mark: 'spin', text: 'clearing' }])
     await $.store.set(`fired:${sessionId}`, problem ? `clearing-facts-only:${problem}` : 'clearing')
     await log($, `brief written ${briefPath} (${brief.length} chars); queueing /clear`)
@@ -620,6 +627,14 @@ export const register: Register = (on, options) => {
         failed($, 'the seed prompt was rejected', `paste the brief path to carry on: ${p.briefPath}`)
         return log($, `seed rejected ${String(err)}`)
       })
+      // Queued behind the seed turn, so the brief is read first and the goal then holds the session to it.
+      if (p.goal) {
+        await log($, `restoring goal: ${p.goal}`)
+        $.command.run({ command: 'goal', args: p.goal }).catch((err: unknown) => {
+          void $.ui.toast(`auto-handoff: could not restore the goal; run /goal ${p.goal}`)
+          return log($, `goal restore rejected ${String(err)}`)
+        })
+      }
     } catch (err) {
       await log($, `seed error ${String(err)}`)
     }

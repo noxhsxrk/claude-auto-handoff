@@ -61,3 +61,23 @@ export function linkify(text: string): string {
     .replace(/(?<=\bat )(\/\S+\.md)(?=[\s)]|$)/, (p) => `[${p.slice(p.lastIndexOf('/') + 1)}](file://${p})`)
     .replace(/(https?:\/\/[^\s)]+)/, (u) => `[${u}](${u})`)
 }
+
+// /clear removes an active /goal, so a handoff carries it over. The transcript records each
+// evaluation as a goal_status attachment and each /goal run as a commandRun line; the last of
+// either says whether a goal is still set.
+// shortcut: an "impossible" verdict is assumed to be written like "met" (a goal_status that is not
+// met:false); if a handoff ever revives a goal the evaluator gave up on, read that line's shape here.
+const GOAL_OFF = new Set(['clear', 'stop', 'off', 'reset', 'none', 'cancel'])
+export function activeGoal(jsonl: string): string | undefined {
+  let goal: string | undefined
+  for (const line of jsonl.split('\n')) {
+    if (!line.includes('"goal_status"') && !line.includes('"command":"goal"')) continue
+    try {
+      const row = JSON.parse(line)
+      const a = row.attachment
+      if (a?.type === 'goal_status') goal = a.met === false && typeof a.condition === 'string' ? a.condition : undefined
+      else if (row.commandRun?.command === 'goal' && GOAL_OFF.has(String(row.commandRun.args).trim())) goal = undefined
+    } catch { /* a torn or unrelated line */ }
+  }
+  return goal
+}

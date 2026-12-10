@@ -109,3 +109,13 @@ Also don't read`
     expect(SERVER_JS.indexOf(".on('error'")).toBeLessThan(SERVER_JS.indexOf('.listen('))
   })
 })
+
+import { activeGoal } from '../hooks/config.ts'
+test('activeGoal reads the goal still set at the end of a transcript', () => {
+  const status = (met: boolean) => JSON.stringify({ attachment: { type: 'goal_status', met, condition: 'tests pass' } })
+  const run = (args: string) => JSON.stringify({ commandRun: { command: 'goal', args } })
+  expect(activeGoal([run('tests pass'), status(false), 'not json "goal_status"'].join('\n'))).toBe('tests pass')
+  expect(activeGoal([status(false), status(true)].join('\n'))).toBeUndefined()
+  expect(activeGoal([status(false), run('clear')].join('\n'))).toBeUndefined()
+  expect(activeGoal('')).toBeUndefined()
+})
