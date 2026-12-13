@@ -207,6 +207,19 @@ async function storedLineage($: EngineInterface, sessionId: string): Promise<Lin
   }
 }
 
+// The transcript's goal lines alone. A long session's transcript passes $.fs.read's 4 MiB cap
+// (a 6.6 MB one lost its goal lookup on 2026-12-11), so where there is a `sh`, grep picks the
+// lines out; inside an API blob the same text is escaped and does not match.
+// shortcut: Windows still reads the whole file, so a transcript over 4 MiB loses the goal there; read by ranges if that matters.
+async function goalLines($: EngineInterface, path: string): Promise<string> {
+  if (!await isWindows($)) try {
+    const { exitCode, stdout } = await $.process.run(['grep', '-a', '-e', '"attachment":{"type":"goal_status"', '-e', '"commandRun":{"command":"goal"', path])
+    // 1: no goal line in the file.
+    if (exitCode === 0 || exitCode === 1) return stdout
+  } catch {}
+  return await $.fs.read(path) as string
+}
+
 async function handoff($: EngineInterface, sessionId: string, tokens: number, threshold: number) {
   try {
     const own = sessionId === seededSession && lineage ? lineage : await storedLineage($, sessionId)
@@ -253,7 +266,7 @@ async function handoff($: EngineInterface, sessionId: string, tokens: number, th
     // /clear drops an active /goal; read it now so the fresh session can set it again.
     let goal: string | undefined
     try {
-      goal = activeGoal(await $.fs.read(expand(transcriptPath ?? `~/.claude/projects/${cwd.replace(/[^a-zA-Z0-9]/g, '-')}/${sessionId}.jsonl`, home ?? '')) as string)
+      goal = activeGoal(await goalLines($, expand(transcriptPath ?? `~/.claude/projects/${cwd.replace(/[^a-zA-Z0-9]/g, '-')}/${sessionId}.jsonl`, home ?? '')))
     } catch (err) {
       await log($, `goal lookup failed ${String(err)}`)
     }
