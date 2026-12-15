@@ -237,6 +237,21 @@ describe('auto-handoff', () => {
     })
   }
 
+  test('/auto-handoff off stops handoffs and the tool gate; on brings them back', async ($, on) => {
+    const calls = engine(on, { tokens: 190_000, toolChars: 4_000 })
+    expect((await $.command.run({ command: 'auto-handoff', args: 'off' } as never)).text).toContain('is off')
+    await $.tool.call({ tool: 'Read', file_path: '/a.txt' })
+    await $.turn.complete(TURN)
+    await settle(() => false)
+    expect(calls.ran).toBe(1)
+    expect(calls.completes).toBe(0)
+    expect(calls.cleared).toBe(0)
+    expect((await $.command.run({ command: 'auto-handoff', args: 'on' } as never)).text).toContain('is on')
+    await $.turn.complete(TURN)
+    await settle(() => calls.cleared > 0)
+    expect(calls.cleared).toBe(1)
+  })
+
   test('subagent turns are ignored', async ($, on) => {
     const calls = engine(on, { tokens: 190_000 })
     await $.turn.complete({ ...TURN, agentId: 'sub-1' })

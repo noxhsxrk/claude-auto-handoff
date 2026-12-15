@@ -49,6 +49,10 @@ let unmeasured = 0
 // tool output at CHARS_PER_TOKEN, which ran high in a live test (projected 83.7k, measured 72.5k)
 // and left a session that stopped working with no handoff.
 let gated: string | undefined
+// /auto-handoff off: no handoff and no tool gate until /auto-handoff on. A module variable, so it
+// holds across /clear for as long as this Claude Code process runs; Claude Code's own auto-compact
+// applies meanwhile. Unlike the env kill switches it never marks the session fired, so "on" works.
+let off = false
 // From the latest SessionStart; /clear starts a new transcript file.
 let transcriptPath: string | undefined
 
@@ -291,6 +295,7 @@ async function handoff($: EngineInterface, sessionId: string, tokens: number, th
 // Shared by turn.complete and turn.step: the fired, kill-switch and loop-guard checks, then
 // the handoff itself. Returns true when a handoff started.
 async function tryHandoff($: EngineInterface, sessionId: string, tokens: number, threshold: number, via: string): Promise<boolean> {
+  if (off) return false
   const fired = await $.store.get(`fired:${sessionId}`)
   // Every caller checks inFlight first, so a 'briefing' marker seen here is an orphan: the
   // module reloaded mid-handoff and the brief never landed. Retry instead of going quiet.
@@ -340,7 +345,7 @@ async function paneVar($: EngineInterface): Promise<string | undefined> {
 // Whether tryHandoff would go ahead for this session. The tool gate refuses calls only then,
 // so a session the mod will not hand off (pane, loop guard, already fired) is never blocked.
 async function canHandOff($: EngineInterface, sessionId: string): Promise<boolean> {
-  if (unattended >= cfg.maxUnattended || await paneVar($)) return false
+  if (off || unattended >= cfg.maxUnattended || await paneVar($)) return false
   const fired = await $.store.get(`fired:${sessionId}`)
   return !fired || fired === 'briefing'
 }
@@ -454,6 +459,27 @@ async function warnTightThreshold($: EngineInterface, sessionId: string) {
 
 export const register: Register = (on, options) => {
   cfg = parseConfig(options)
+  on('session.start', async ($, e, next) => {
+    // immediate: it only flips a variable, so it can switch off mid-turn, before the threshold trips.
+    await $.command.register({ name: 'auto-handoff', description: 'Turn auto-handoff on or off for this session', argumentHint: '[on|off]', immediate: true })
+    return next(e)
+  })
+
+  on('command.run', { command: 'auto-handoff' }, async ($, e) => {
+    const arg = e.args.trim().toLowerCase()
+    if (arg && arg !== 'on' && arg !== 'off') return { text: 'Usage: /auto-handoff [on|off]. With no argument it says which it is.' }
+    if (arg) {
+      off = arg === 'off'
+      // A refused tool call promised a handoff; switched off, that promise is void.
+      if (off) gated = undefined
+      await log($, `switched ${arg} by /auto-handoff`)
+    }
+    if (off) return { text: `auto-handoff is off for this session${inFlight || pending ? '; the handoff already running will finish' : ''}. Claude Code's own auto-compact applies. /auto-handoff on turns it back on.` }
+    const pane = await paneVar($)
+    if (pane) return { text: `auto-handoff is on, but ${pane} is set in the environment, so it stays off.` }
+    return { text: `auto-handoff is on: handing off at ${k((await configured($)).base)}. /auto-handoff off turns it off for this session.` }
+  })
+
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
     try {

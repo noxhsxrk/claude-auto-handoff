@@ -97,6 +97,8 @@ Every setting is a row in `/config` under auto-handoff. They're stored in `~/.cl
 | `ignoreFiles` | blank | Regex for edited files to leave out of the brief, such as caches or synced state |
 | `viewer` | `tailscale:3846` | Where to serve the brief pages, as `host:port`. `tailscale` as the host means this machine's Tailscale IP, or `127.0.0.1` when Tailscale isn't set up. Leave blank for no server; the link is then the local file |
 
+`/auto-handoff off` turns the mod off for the running session, and `/auto-handoff on` turns it back on; with no argument it says which it is. It works mid-turn. While it's off, Claude Code's own auto-compact applies. The switch holds across `/clear` and resets when Claude Code restarts.
+
 Environment variables:
 
 - `AUTO_HANDOFF_TOKENS=60000` overrides the threshold for one run, so you can watch a handoff without filling 160k first. It stays set in that shell after the test. Seeded sessions start near 45k, so a value under about 85k leaves them less than 40k of room: the mod then hands off at start + 40k instead and the panel shows `threshold 60k (AUTO_HANDOFF_TOKENS) leaves 15k ...` so you know the override is still live.
@@ -149,6 +151,7 @@ The mod hot-reloads when you save while it's loaded with `--plugin-dir`.
 <details>
 <summary>Fork changes and upstream releases</summary>
 
+- **Fork** `/auto-handoff on|off` switches the mod off and on inside a running session.
 - **Fork** An active `/goal` is carried across the handoff: read from the transcript before `/clear`, then set again behind the seed prompt.
 - **0.8.7** On Windows the mod no longer runs anything through `sh`. On some machines those calls reached `cmd` instead, which left empty folders (`$1`, `if`, `nohup`) and a file named `$5` in the project folder. The viewer server doesn't start on Windows yet, so the link stays the local file (#4).
 - **0.8.6** On a machine without `sh` (Windows), the brief page is still written, and the link opens it as a local file instead of a server that never started. The viewer no longer shells out to `mkdir`.
